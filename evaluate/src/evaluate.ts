@@ -41,7 +41,6 @@ function ruleMatches(rule: Rule, user: User): boolean {
     return false
 }
 
-/** Turn a Serve into an actual value for this user. */
 function resolveServe(serve: Serve, flagKey: string, user: User): Value {
 
   if (!('percent' in serve)) {

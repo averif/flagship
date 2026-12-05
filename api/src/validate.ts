@@ -1,4 +1,3 @@
-
 import type { ValidationResult } from './types.js';
 
 type FlagValue = boolean | string | number;
@@ -103,7 +102,6 @@ export function validateFlag(input: unknown): ValidationResult {
     return { ok: false, issues } as ValidationResult;
   }
 
-  // Validate the flag key.
   if (
     typeof input.key !== 'string' ||
     !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(input.key)
@@ -114,7 +112,6 @@ export function validateFlag(input: unknown): ValidationResult {
     });
   }
 
-  // Validate enabled.
   if (typeof input.enabled !== 'boolean') {
     issues.push({
       path: 'enabled',
@@ -122,7 +119,6 @@ export function validateFlag(input: unknown): ValidationResult {
     });
   }
 
-  // Validate offValue.
   if (!isValue(input.offValue)) {
     issues.push({
       path: 'offValue',
@@ -130,10 +126,8 @@ export function validateFlag(input: unknown): ValidationResult {
     });
   }
 
-  // Validate fallthrough.
   const fallthrough = checkServe(input.fallthrough, 'fallthrough', issues);
 
-  // Validate rules.
   const cleanRules: {
     attribute: string;
     operator: 'equals' | 'endsWith';
@@ -208,12 +202,10 @@ export function validateFlag(input: unknown): ValidationResult {
     });
   }
 
-  // Do not return a flag if any validation failed.
   if (issues.length > 0) {
     return { ok: false, issues } as ValidationResult;
   }
 
-  // Build a new object with only the allowed fields.
   const flag = {
     key: input.key as string,
     enabled: input.enabled as boolean,

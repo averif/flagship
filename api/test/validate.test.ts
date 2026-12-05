@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { validateFlag } from '../src/validate.js';
 import { makeFlag } from './helpers.js';
 
-/** Returns the issue paths, or fails the test if the input was accepted. */
 function pathsOf(input: unknown): string[] {
   const result = validateFlag(input);
   if (result.ok) throw new Error('expected validation to fail, but it passed');

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { evaluate } from '../src/index.js';
 import type { Flag } from '../src/index.js';
 
-/** A plain on/off flag. Tests tweak it with `overrides`. */
 function makeFlag(overrides: Partial<Flag> = {}): Flag {
   return {
     key: 'new-checkout',
@@ -121,12 +120,10 @@ describe('step 5: percentage rollouts', () => {
   });
 
   it('roughly matches the percentage across many users', () => {
-    // 30% of 2000 is 600. We allow +/- 120 (that's +/- 6 percentage points).
     expect(Math.abs(countOn(rollout(30)) - 600)).toBeLessThan(120);
   });
 
   it('never removes a user when you raise the percentage', () => {
-    // Everyone in the 20% group must still be in at 40%. This is why we hash instead of using Math.random().
     const at20 = rollout(20);
     const at40 = rollout(40);
     for (const user of users) {

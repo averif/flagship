@@ -11,7 +11,6 @@ beforeEach(() => {
   app = createApp(store);
 });
 
-/** Sends a request with a JSON body. */
 const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
   app.request(path, {
     method,

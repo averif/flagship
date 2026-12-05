@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flagship Dashboard</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #151716; color: #edeee9; }
+    body { max-width: 55rem; margin: 0 auto; padding: 2.5rem 1.25rem; }
+    h1 { font-size: clamp(2rem, 6vw, 3.5rem); letter-spacing: -.06em; margin: 0; }
+    h2 { margin: 0 0 1rem; font-size: 1.25rem; }
+    p { color: #c1c6bf; }
+    section, #login { border: 1px solid #3d443f; background: #202421; border-radius: .75rem; padding: 1.25rem; margin-block: 1rem; }
+    input, textarea, button { font: inherit; border: 1px solid #626b62; border-radius: .35rem; padding: .55rem .75rem; }
+    input, textarea { background: #171a18; min-width: 0; }
+    label { display: grid; gap: .4rem; }
+    textarea { box-sizing: border-box; width: 100%; resize: vertical; font: .875rem monospace; }
+    button { cursor: pointer; background: #303831; color: inherit; }
+    button:hover { background: #414c43; }
+    :focus-visible { outline: 2px solid #b5c6aa; outline-offset: 3px; }
+    li { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .6rem 0; border-bottom: 1px solid #3d443f; overflow-wrap: anywhere; }
+    li span { flex: 1 1 12rem; }
+    ul { padding: 0; }
+    form { display: grid; gap: .75rem; }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+    #status { min-height: 1.5em; }
+    #secret { overflow-wrap: anywhere; }
+  </style>
+  <script src="/dashboard.js" type="module"></script>
+</head>
+<body>
+  <header><h1>Flagship</h1><p>Manage feature flags and SDK keys.</p></header>
+  <form id="login">
+    <label>Admin token <input name="token" type="password" required autocomplete="off"></label>
+    <div class="actions"><button>Connect</button></div>
+  </form>
+  <p id="status" role="status"></p>
+  <main id="dashboard" hidden>
+    <button id="disconnect" type="button">Disconnect</button>
+    <section>
+      <h2>Feature flags</h2>
+      <ul id="flags" aria-label="Feature flags"></ul>
+      <form id="flag-form">
+        <label id="flag-label" for="flag-json">New flag configuration</label>
+        <textarea id="flag-json" rows="12" spellcheck="false" required></textarea>
+        <div class="actions"><button>Save flag</button><button type="button" id="new-flag">Reset editor</button></div>
+      </form>
+    </section>
+    <section>
+      <h2>SDK keys</h2>
+      <ul id="keys" aria-label="SDK keys"></ul>
+      <form id="key-form">
+        <label>Key name <input name="name" maxlength="64" required></label>
+        <div class="actions"><button>Create key</button></div>
+      </form>
+      <p id="secret" hidden></p>
+    </section>
+  </main>
+</body>
+</html>

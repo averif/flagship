@@ -3,21 +3,6 @@ import { FlagshipClient } from '../src/index.js';
 import type { FlagshipOptions } from '../src/index.js';
 import { FakeServer, makeFlag } from './helpers.js';
 
-/*
- * How these tests work (read this once):
- *
- *  - FakeServer (test/helpers.ts) pretends to be your API. The SDK talks to it through
- *    the `fetch` option, so no real network is involved.
- *
- *  - Time is FAKE. vi.useFakeTimers() replaces setTimeout, so nothing waits for real.
- *    `await tick(1000)` means "pretend 1000ms passed, and run whatever timers are due".
- *    A test that says tick(999) then tick(1) is checking that something happens at
- *    exactly 1000ms, not before.
- *
- *  - The default test setup: pollIntervalMs 1000, maxBackoffMs 5000, and random()
- *    always returns 1 (so jitter does nothing unless a test changes it).
- */
-
 const URL = 'http://flags.test';
 const user = { id: 'u1' };
 
@@ -34,7 +19,6 @@ afterEach(() => {
   try {
     client?.close();
   } catch {
-    // close() may not be written yet; that shows up in its own tests
   }
   vi.useRealTimers();
 });
@@ -51,7 +35,6 @@ function make(overrides: Partial<FlagshipOptions> = {}): FlagshipClient {
   return client;
 }
 
-/** Move the fake clock forward and let any due timers (and their async work) run. */
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 describe('step 1: load once, answer locally', () => {
@@ -130,7 +113,7 @@ describe('step 1: load once, answer locally', () => {
     await c.start();
     expect(server.requests).toHaveLength(1);
     await tick(1000);
-    expect(server.requests).toHaveLength(2); // one polling loop, not two
+    expect(server.requests).toHaveLength(2);
   });
 });
 
@@ -154,7 +137,7 @@ describe('step 2: keeping fresh by polling', () => {
     expect(c.get('a', user, 'x')).toBe(false);
 
     server.setFlag(makeFlag({ key: 'a', fallthrough: { value: true } }));
-    expect(c.get('a', user, 'x')).toBe(false); // not instant: it only learns at the next poll
+    expect(c.get('a', user, 'x')).toBe(false);
     await tick(1000);
     expect(c.get('a', user, 'x')).toBe(true);
   });
@@ -172,7 +155,7 @@ describe('step 2: keeping fresh by polling', () => {
   });
 
   it('sends the last ETag as If-None-Match', async () => {
-    server.setFlag(makeFlag({ key: 'a' })); // server version is now 1, so the ETag is "1"
+    server.setFlag(makeFlag({ key: 'a' }));
     const c = make();
     await c.start();
     await tick(1000);
@@ -185,7 +168,7 @@ describe('step 2: keeping fresh by polling', () => {
     const onError = vi.fn();
     const c = make({ onError });
     await c.start();
-    await tick(1000); // the server answers 304 here
+    await tick(1000);
     expect(server.requests).toHaveLength(2);
     expect(c.get('a', user, false)).toBe(true);
     expect(onError).not.toHaveBeenCalled();
@@ -195,7 +178,7 @@ describe('step 2: keeping fresh by polling', () => {
     server.setFlag(makeFlag({ key: 'a' }));
     const c = make();
     await c.start();
-    await tick(1000); // request 2 gets a 304
+    await tick(1000);
     expect(server.requests).toHaveLength(2);
     await tick(999);
     expect(server.requests).toHaveLength(2);
@@ -204,11 +187,11 @@ describe('step 2: keeping fresh by polling', () => {
   });
 
   it('switches to the NEW ETag after a change', async () => {
-    server.setFlag(makeFlag({ key: 'a' })); // version 1
+    server.setFlag(makeFlag({ key: 'a' }));
     const c = make();
     await c.start();
-    server.setFlag(makeFlag({ key: 'a', enabled: false })); // version 2
-    await tick(1000); // 200 with the new data and ETag "2"
+    server.setFlag(makeFlag({ key: 'a', enabled: false }));
+    await tick(1000);
     await tick(1000);
     expect(server.requests[1]?.ifNoneMatch).toBe('"1"');
     expect(server.requests[2]?.ifNoneMatch).toBe('"2"');
@@ -229,7 +212,7 @@ describe('step 3: surviving a broken server', () => {
     await c.start();
     server.failWith = status;
     await tick(1000);
-    expect(server.requests).toHaveLength(2); // it did try
+    expect(server.requests).toHaveLength(2);
     expect(c.get('a', user, false)).toBe(true);
   });
 
@@ -269,8 +252,8 @@ describe('step 3: surviving a broken server', () => {
     await c.start();
 
     server.failWith = 500;
-    server.setFlag(makeFlag({ key: 'a', fallthrough: { value: true } })); // changed while it was down
-    await tick(1000); // fails; the next attempt is 2000ms away
+    server.setFlag(makeFlag({ key: 'a', fallthrough: { value: true } }));
+    await tick(1000);
     expect(c.get('a', user, 'x')).toBe(false);
 
     server.failWith = undefined;
@@ -293,29 +276,25 @@ describe('step 3: surviving a broken server', () => {
 describe('step 4: backing off while failing', () => {
   it('waits longer after each failure in a row, up to maxBackoffMs', async () => {
     server.failWith = 500;
-    const c = make(); // pollInterval 1000, cap 5000, no jitter
+    const c = make();
     await c.start();
     expect(server.requests).toHaveLength(1);
 
-    // failure 1 -> wait min(5000, 1000 * 2^1) = 2000
     await tick(1999);
     expect(server.requests).toHaveLength(1);
     await tick(1);
     expect(server.requests).toHaveLength(2);
 
-    // failure 2 -> wait min(5000, 1000 * 2^2) = 4000
     await tick(3999);
     expect(server.requests).toHaveLength(2);
     await tick(1);
     expect(server.requests).toHaveLength(3);
 
-    // failure 3 -> wait min(5000, 1000 * 2^3) = 5000 (capped)
     await tick(4999);
     expect(server.requests).toHaveLength(3);
     await tick(1);
     expect(server.requests).toHaveLength(4);
 
-    // failure 4 -> still capped at 5000
     await tick(4999);
     expect(server.requests).toHaveLength(4);
     await tick(1);
@@ -327,13 +306,11 @@ describe('step 4: backing off while failing', () => {
     const c = make({ random: () => 0.5 });
     await c.start();
 
-    // failure 1: 2000 * 0.5 = 1000
     await tick(999);
     expect(server.requests).toHaveLength(1);
     await tick(1);
     expect(server.requests).toHaveLength(2);
 
-    // failure 2: 4000 * 0.5 = 2000
     await tick(1999);
     expect(server.requests).toHaveLength(2);
     await tick(1);
@@ -343,33 +320,33 @@ describe('step 4: backing off while failing', () => {
   it('returns to the normal interval after one success', async () => {
     server.failWith = 500;
     const c = make();
-    await c.start(); // failure 1
-    await tick(2000); // request 2 fails (failure 2); next wait is 4000
+    await c.start();
+    await tick(2000);
     expect(server.requests).toHaveLength(2);
 
     server.failWith = undefined;
-    await tick(4000); // request 3 succeeds
+    await tick(4000);
     expect(server.requests).toHaveLength(3);
 
     await tick(999);
     expect(server.requests).toHaveLength(3);
     await tick(1);
-    expect(server.requests).toHaveLength(4); // back to one interval
+    expect(server.requests).toHaveLength(4);
   });
 
   it('starts the backoff from scratch for each new outage', async () => {
     server.setFlag(makeFlag({ key: 'a' }));
     const c = make();
-    await c.start(); // success
+    await c.start();
 
     server.failWith = 500;
-    await tick(1000); // request 2 fails (failure 1); next wait is 2000
+    await tick(1000);
     server.failWith = undefined;
-    await tick(2000); // request 3 succeeds, failures reset
+    await tick(2000);
     expect(server.requests).toHaveLength(3);
 
     server.failWith = 500;
-    await tick(1000); // request 4 fails: this is failure 1 again, so the wait is 2000 again
+    await tick(1000);
     expect(server.requests).toHaveLength(4);
     await tick(1999);
     expect(server.requests).toHaveLength(4);
@@ -395,7 +372,7 @@ describe('step 5: shutting down cleanly', () => {
     expect(server.requests[0]?.signal?.aborted).toBe(false);
 
     c.close();
-    await started; // it must finish, not hang forever
+    await started;
     expect(server.requests[0]?.signal?.aborted).toBe(true);
   });
 
@@ -457,10 +434,9 @@ describe('step 6 (stretch): timeouts and hooks', () => {
     await tick(1999);
     expect(server.requests[0]?.signal?.aborted).toBe(false);
     await tick(1);
-    await started; // the timeout ended the attempt, so start() resolves
+    await started;
     expect(server.requests[0]?.signal?.aborted).toBe(true);
 
-    // it counts as failure 1, so the next attempt comes 2000ms later
     await tick(2000);
     expect(server.requests).toHaveLength(2);
   });
@@ -469,30 +445,30 @@ describe('step 6 (stretch): timeouts and hooks', () => {
     server.setFlag(makeFlag({ key: 'a' }));
     const onError = vi.fn();
     const c = make({ onError });
-    await c.start(); // success
-    await tick(1000); // 304
+    await c.start();
+    await tick(1000);
     expect(onError).not.toHaveBeenCalled();
 
     server.failWith = 500;
-    await tick(1000); // failure 1
+    await tick(1000);
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
-    await tick(2000); // failure 2
+    await tick(2000);
     expect(onError).toHaveBeenCalledTimes(2);
   });
 
   it('calls onChange when a new snapshot is accepted, and not on a 304', async () => {
-    server.setFlag(makeFlag({ key: 'a' })); // version 1
+    server.setFlag(makeFlag({ key: 'a' }));
     const onChange = vi.fn();
     const c = make({ onChange });
     await c.start();
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0]?.[0]).toMatchObject({ version: 1 });
 
-    await tick(1000); // 304: nothing new
+    await tick(1000);
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    server.setFlag(makeFlag({ key: 'a', enabled: false })); // version 2
+    server.setFlag(makeFlag({ key: 'a', enabled: false }));
     await tick(1000);
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(onChange.mock.calls[1]?.[0]).toMatchObject({ version: 2 });

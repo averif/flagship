@@ -3,5 +3,5 @@ packages:
   - api
   - sdk-node
 
-onlyBuiltDependencies:
-  - esbuild
+allowBuilds:
+  esbuild: true

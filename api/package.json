@@ -6,7 +6,8 @@
     "dev": "vitest",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "start": "tsx src/server.ts"
+    "start": "tsx src/server.ts",
+    "build": "tsc"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.4",

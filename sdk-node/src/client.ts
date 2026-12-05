@@ -1,6 +1,4 @@
-
-import { evaluate } from '../../evaluate/src/evaluate.js';
-import type { User, Value } from '../../evaluate/src/types.js';
+import { evaluate, type User, type Value } from '@flagship/evaluator';
 import type { FlagshipOptions, Snapshot } from './types.js';
 
 export class FlagshipClient {
@@ -15,13 +13,15 @@ export class FlagshipClient {
       | 'random'
     >
   > &
-    Pick<FlagshipOptions, 'onChange' | 'onError'>;
+    Pick<FlagshipOptions, 'sdkKey' | 'liveUpdates' | 'onChange' | 'onError'>;
 
   private snapshot: Snapshot | undefined;
   private etag: string | undefined;
   private failures = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private controller: AbortController | undefined;
+  private streamController: AbortController | undefined;
+  private refreshRequested = false;
   private started = false;
   private closed = false;
   private startPromise: Promise<void> | undefined;
@@ -38,13 +38,11 @@ export class FlagshipClient {
     };
   }
 
-  /** Download the first snapshot and begin polling. Never rejects. */
   start(): Promise<void> {
     if (this.closed) {
       return Promise.resolve();
     }
 
-    // Reuse the same promise if start() is called more than once.
     if (this.startPromise) {
       return this.startPromise;
     }
@@ -55,7 +53,6 @@ export class FlagshipClient {
     return this.startPromise;
   }
 
-  /** The value of a flag for a user, computed locally. */
   get(key: string, user: User, defaultValue: Value): Value {
     const flags = this.snapshot?.flags;
 
@@ -72,12 +69,10 @@ export class FlagshipClient {
     return evaluate(flag, user);
   }
 
-  /** Shorthand for "is this boolean flag on?" */
   isOn(key: string, user: User): boolean {
     return this.get(key, user, false) === true;
   }
 
-  /** Stop everything. Safe to call more than once. */
   close(): void {
     if (this.closed) {
       return;
@@ -91,10 +86,10 @@ export class FlagshipClient {
     }
 
     this.controller?.abort();
+    this.streamController?.abort();
     this.controller = undefined;
   }
 
-  /** Fetch one snapshot, then schedule the next attempt. */
   private async poll(): Promise<void> {
     if (this.closed) {
       return;
@@ -113,6 +108,9 @@ export class FlagshipClient {
       }, this.options.requestTimeoutMs);
 
       const headers: Record<string, string> = {};
+      if (this.options.sdkKey) {
+        headers.Authorization = `Bearer ${this.options.sdkKey}`;
+      }
 
       if (this.etag !== undefined) {
         headers['If-None-Match'] = this.etag;
@@ -127,7 +125,6 @@ export class FlagshipClient {
         }
       );
 
-      // A 304 means the existing snapshot is still valid.
       if (response.status === 304) {
         succeeded = true;
         this.failures = 0;
@@ -144,7 +141,6 @@ export class FlagshipClient {
         throw new Error('Invalid snapshot response');
       }
 
-      // Do not accept a response after close().
       if (this.closed) {
         return;
       }
@@ -160,7 +156,6 @@ export class FlagshipClient {
         this.reportError(error);
       }
     } catch (error) {
-      // Closing the client intentionally aborts its request.
       if (this.closed) {
         return;
       }
@@ -176,15 +171,18 @@ export class FlagshipClient {
         this.controller = undefined;
       }
 
-      // Schedule the next attempt only after this one finishes.
       if (!this.closed && this.started) {
+        if (succeeded && this.options.sdkKey && this.options.liveUpdates !== false) {
+          void this.listen(this.options.sdkKey);
+        }
         const delay = succeeded
-          ? this.options.pollIntervalMs
+          ? (this.refreshRequested ? 0 : this.options.pollIntervalMs)
           : Math.min(
               this.options.maxBackoffMs,
               this.options.pollIntervalMs * 2 ** this.failures
             ) * this.options.random();
 
+        this.refreshRequested = false;
         this.timer = setTimeout(() => {
           this.timer = undefined;
           void this.poll();
@@ -193,7 +191,57 @@ export class FlagshipClient {
     }
   }
 
-  /** Check the basic shape of a snapshot received from the server. */
+  private async listen(sdkKey: string): Promise<void> {
+    if (this.streamController) return;
+    const controller = new AbortController();
+    this.streamController = controller;
+    const timeout = setTimeout(() => controller.abort(), this.options.requestTimeoutMs);
+
+    try {
+      const response = await this.options.fetch(`${this.options.url}/events`, {
+        headers: { Authorization: `Bearer ${sdkKey}`, Accept: 'text/event-stream' },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!response.ok || !response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
+        await response.body?.cancel();
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      try {
+        while (!this.closed) {
+          const { done, value } = await reader.read();
+          if (done || this.closed) break;
+          const lines = (buffer + decoder.decode(value, { stream: true })).split('\n');
+          buffer = lines.pop() ?? '';
+          if (buffer.length > 4096) break;
+          for (const line of lines) {
+            const match = /^data: (\d+)\r?$/.exec(line);
+            if (!match || Number(match[1]) === this.snapshot?.version) continue;
+            if (this.controller) {
+              this.refreshRequested = true;
+            } else {
+              clearTimeout(this.timer);
+              this.timer = undefined;
+              void this.poll();
+            }
+          }
+        }
+      } finally {
+        await reader.cancel();
+      }
+    } catch {
+      // Polling continues when the event stream is unavailable.
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+      this.streamController = undefined;
+    }
+  }
+
   private isSnapshot(input: unknown): input is Snapshot {
     if (
       typeof input !== 'object' ||
@@ -215,12 +263,10 @@ export class FlagshipClient {
     );
   }
 
-  /** Keep errors from callbacks from breaking the polling loop. */
   private reportError(error: unknown): void {
     try {
       this.options.onError?.(error);
     } catch {
-      // An error callback must not stop the SDK.
     }
   }
 }

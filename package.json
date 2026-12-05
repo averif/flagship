@@ -4,13 +4,15 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./evaluate/src/index.ts"
   },
   "scripts": {
     "test": "pnpm -r test",
-    "dev": "vitest",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc"
+    "start": "pnpm --filter flagship-api-starter start",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

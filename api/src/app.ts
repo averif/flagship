@@ -1,14 +1,65 @@
-
 import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import { requireAdmin, requireSdkKey, type AuthEnvironment } from './auth.js';
+import type { KeyStore } from './key-store.js';
+import { validateKeyName } from './keys.js';
 import type { FlagStore } from './store.js';
 import { validateFlag } from './validate.js';
 
-export function createApp(store: FlagStore): Hono {
-  const app = new Hono();
+export function createApp(
+  store: Pick<FlagStore, keyof FlagStore>,
+  auth?: { adminToken: string; keys: KeyStore },
+): Hono<AuthEnvironment> {
+  const app = new Hono<AuthEnvironment>();
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
 
-  // STEP 3a: Create a flag.
+  if (auth) {
+    const admin = requireAdmin(auth.adminToken);
+    const sdk = requireSdkKey(auth.keys);
+    app.use('/flags/*', admin);
+    app.use('/keys/*', admin);
+    app.use('/snapshot', sdk);
+    app.use('/events', sdk);
+
+    app.post('/keys', async (c) => {
+      let body: { name?: unknown } | null;
+      try {
+        body = await c.req.json();
+      } catch {
+        return c.json({ error: 'invalid_json' }, 400);
+      }
+      const result = validateKeyName(body?.name);
+      if (!result.ok) return c.json({ error: 'validation_failed', issues: result.issues }, 400);
+      c.header('Cache-Control', 'no-store');
+      return c.json(auth.keys.create(result.name), 201);
+    });
+
+    app.get('/keys', (c) => c.json(auth.keys.list()));
+    app.delete('/keys/:id', (c) => auth.keys.revoke(c.req.param('id'))
+      ? c.body(null, 204)
+      : c.json({ error: 'not_found' }, 404));
+
+    app.get('/events', (c) => {
+      const keyId = c.get('sdkKeyId');
+      c.header('Cache-Control', 'no-cache, no-transform');
+      c.header('X-Accel-Buffering', 'no');
+      return streamSSE(c, async (stream) => {
+        let lastVersion = -1;
+        let lastWrite = 0;
+        while (!stream.aborted && auth.keys.isActive(keyId)) {
+          const version = store.version;
+          if (version !== lastVersion || Date.now() - lastWrite >= 15_000) {
+            await stream.writeSSE({ event: 'version', data: String(version) });
+            lastVersion = version;
+            lastWrite = Date.now();
+          }
+          await stream.sleep(500);
+        }
+      });
+    });
+  }
+
   app.post('/flags', async (c) => {
     let body: unknown;
 
@@ -36,12 +87,10 @@ export function createApp(store: FlagStore): Hono {
     return c.json(flag, 201);
   });
 
-  // STEP 3b: Get all flags.
   app.get('/flags', (c) => {
     return c.json(store.list());
   });
 
-  // Get one flag.
   app.get('/flags/:key', (c) => {
     const key = c.req.param('key');
     const flag = store.get(key);
@@ -53,7 +102,6 @@ export function createApp(store: FlagStore): Hono {
     return c.json(flag);
   });
 
-  // STEP 3c: Update a flag.
   app.put('/flags/:key', async (c) => {
     const key = c.req.param('key');
 
@@ -74,7 +122,6 @@ export function createApp(store: FlagStore): Hono {
       );
     }
 
-    // The body key must match the URL key.
     if (result.flag.key !== key) {
       return c.json(
         {
@@ -97,7 +144,6 @@ export function createApp(store: FlagStore): Hono {
     return c.json(result.flag);
   });
 
-  // STEP 3d: Delete a flag.
   app.delete('/flags/:key', (c) => {
     const key = c.req.param('key');
 
@@ -108,12 +154,12 @@ export function createApp(store: FlagStore): Hono {
     return c.body(null, 204);
   });
 
-  // STEP 3e + STEP 4: Get a cache-friendly snapshot.
   app.get('/snapshot', (c) => {
     const snapshot = store.snapshot();
     const etag = `"${snapshot.version}"`;
 
     c.header('ETag', etag);
+    c.header('Cache-Control', 'private, no-cache');
 
     if (c.req.header('If-None-Match') === etag) {
       return c.body(null, 304);
@@ -122,7 +168,6 @@ export function createApp(store: FlagStore): Hono {
     return c.json(snapshot);
   });
 
-  // STEP 5: Friendly errors.
   app.notFound((c) => {
     return c.json({ error: 'not_found' }, 404);
   });
