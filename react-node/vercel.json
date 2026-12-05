@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/flags/:path*", "destination": "https://https://flagship-api-five.vercel.app//flags/:path*" },
-    { "source": "/keys/:path*", "destination": "https://https://flagship-api-five.vercel.app//keys/:path*" }
+    { "source": "/flags/:path*", "destination": "https://https://flagship.vercel.app//flags/:path*" },
+    { "source": "/keys/:path*", "destination": "https://https://flagship.vercel.app//keys/:path*" }
   ]
 }
