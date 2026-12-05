@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/routes.js';
 import { KeyStore } from '../src/key-store.js';
 import { SqliteFlags } from '../src/sqlite-flags.js';
 

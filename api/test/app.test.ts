@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/routes.js';
 import { FlagStore } from '../src/store.js';
 import { makeFlag } from './helpers.js';
 
