@@ -9,9 +9,8 @@ import { validateFlag } from './validate.js';
 export function createApp(
   store: Pick<FlagStore, keyof FlagStore>,
   auth?: { adminToken: string; keys: KeyStore },
+  app = new Hono<AuthEnvironment>({ strict: false }),
 ): Hono<AuthEnvironment> {
-  const app = new Hono<AuthEnvironment>({ strict: false });
-
   app.get('/health', (c) => c.json({ status: 'ok' }));
 
   if (auth) {
